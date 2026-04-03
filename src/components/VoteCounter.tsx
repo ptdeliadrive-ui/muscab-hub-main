@@ -1,0 +1,477 @@
+import { useEffect, useState } from 'react';
+import jsPDF from 'jspdf';
+import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+
+
+
+
+type Candidate = { id: string; name: string; votes: number; photoUrl?: string };
+
+interface VoteCounterProps {
+  presentationMode?: boolean;
+  autoRotate?: boolean;
+  fullScreenMode?: boolean;
+  cleanMode?: boolean;
+}
+
+export function VoteCounter({ presentationMode = false, autoRotate = false, fullScreenMode = false, cleanMode = false }: VoteCounterProps) {
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [newCandidateName, setNewCandidateName] = useState('');
+  const [newCandidatePhoto, setNewCandidatePhoto] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+
+  const { toast } = useToast();
+  const { isAdmin, isGuest, user } = useAuth();
+
+  console.log('VoteCounter auth status', { isAdmin, isGuest, userEmail: user?.email });
+
+  // Load candidates from Supabase
+  useEffect(() => {
+    const loadCandidates = async () => {
+      try {
+        console.log('Loading candidates, isAdmin:', isAdmin);
+        const { data, error } = await supabase
+          .from('candidates')
+          .select('*')
+          .order('votes', { ascending: false });
+
+        console.log('Candidates query result:', { data, error });
+
+        if (error) {
+          console.error('Supabase fetch candidates error', error);
+          return;
+        }
+
+        if (data) {
+          setCandidates(data.map(c => ({
+            id: c.id,
+            name: c.name,
+            votes: c.votes,
+            photoUrl: c.photo_url || '',
+          })));
+        }
+      } catch (err) {
+        console.error('Exception fetching candidates', err);
+      }
+    };
+
+    void loadCandidates();
+  }, [isAdmin]);
+
+  const [focusedCandidateId, setFocusedCandidateId] = useState<string | null>(null);
+  const [lastVotedCandidateId, setLastVotedCandidateId] = useState<string | null>(null);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [lastVotedCandidate, setLastVotedCandidate] = useState<Candidate | null>(null);
+
+
+
+  useEffect(() => {
+    // Auto-rotate disabled to prevent UI movement
+    // if (!presentationMode || !autoRotate || fullScreenMode || candidates.length === 0) return;
+
+    // const interval = window.setInterval(() => {
+    //   setFocusedCandidateId(prev => {
+    //     const nextIndex =
+    //       prev === null
+    //         ? 0
+    //       : (candidates.findIndex(c => c.id === prev) + 1) % candidates.length;
+    //     return candidates[nextIndex]?.id ?? null;
+    //   });
+    // }, 3000);
+
+    // return () => window.clearInterval(interval);
+  }, [presentationMode, autoRotate, fullScreenMode, candidates]);
+
+  useEffect(() => {
+    // Scroll into view disabled to prevent UI movement
+    // if (!presentationMode || !focusedCandidateId) return;
+    // const element = document.getElementById(`candidate-card-${focusedCandidateId}`);
+    // if (element) {
+    //   element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    // }
+  }, [presentationMode, focusedCandidateId]);
+
+  useEffect(() => {
+    if (!lastVotedCandidate) return;
+    // Notifikasi toast dinonaktifkan agar tidak menghalangi tombol
+    // Jika ingin masih ada feedback, bisa pake suara (TTS) saja:
+    announceCandidate(lastVotedCandidate.name);
+  }, [lastVotedCandidate]);
+
+  const announceCandidate = (name: string) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel(); // Clear any pending speech
+      const utterance = new SpeechSynthesisUtterance(`Suara ditambahkan untuk ${name}`);
+      utterance.lang = 'id-ID';
+      utterance.rate = 1.2;
+      utterance.pitch = 1;
+      window.speechSynthesis.speak(utterance);
+    }
+  };
+
+  const addCandidate = async (name: string, photoUrl?: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setErrorMessage('Nama calon tidak boleh kosong.');
+      return;
+    }
+    if (candidates.some(c => c.name.toLowerCase() === trimmed.toLowerCase())) {
+      setErrorMessage('Calon sudah terdaftar.');
+      return;
+    }
+
+    const { data, error } = await supabase.from('candidates').insert({
+      name: trimmed,
+      photo_url: photoUrl?.trim() || null,
+      votes: 0,
+    }).select().single();
+
+    if (error) {
+      console.error('Supabase add candidate error', error);
+      setErrorMessage('Gagal menambahkan calon. Coba lagi.');
+      return;
+    }
+
+    if (data) {
+      setCandidates(prev => [{
+        id: data.id,
+        name: data.name,
+        votes: data.votes,
+        photoUrl: data.photo_url || '',
+      }, ...prev]);
+    }
+
+    setNewCandidateName('');
+    setNewCandidatePhoto('');
+    setErrorMessage('');
+  };
+
+  const incrementVote = async (id: string) => {
+    const pureCandidate = candidates.find(c => c.id === id);
+    if (!pureCandidate) return;
+
+    const updatedVotes = pureCandidate.votes + 1;
+    const { data, error } = await supabase
+      .from('candidates')
+      .update({ votes: updatedVotes })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Supabase update vote error', error);
+      return;
+    }
+
+    if (data) {
+      const updated = candidates.map(c =>
+        c.id === id ? { ...c, votes: data.votes } : c
+      );
+      setCandidates(updated);
+      setLastVotedCandidate({
+        id: data.id,
+        name: data.name,
+        votes: data.votes,
+        photoUrl: data.photo_url || '',
+      });
+
+      const sortedAfter = updated.slice().sort((a, b) => b.votes - a.votes);
+      if (sortedAfter[0]?.id === id) {
+        // Confetti disabled to prevent UI movement
+        // setShowConfetti(true);
+        // setTimeout(() => setShowConfetti(false), 5000);
+      }
+    }
+  };
+
+  const decrementVote = async (id: string) => {
+    const pureCandidate = candidates.find(c => c.id === id);
+    if (!pureCandidate) return;
+
+    const updatedVotes = Math.max(0, pureCandidate.votes - 1);
+    const { data, error } = await supabase
+      .from('candidates')
+      .update({ votes: updatedVotes })
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Supabase decrement vote error', error);
+      return;
+    }
+
+    if (data) {
+      const updated = candidates.map(c =>
+        c.id === id ? { ...c, votes: data.votes } : c
+      );
+      setCandidates(updated);
+      // Optional feedback for decrement
+      toast({
+        title: 'Suara Dikurangi',
+        description: `Suara -1 untuk ${data.name}`,
+      });
+    }
+  };
+
+  const removeCandidate = async (id: string) => {
+    const { error } = await supabase.from('candidates').delete().eq('id', id);
+    if (error) {
+      console.error('Supabase delete candidate error', error);
+      return;
+    }
+    setCandidates(prev => prev.filter(c => c.id !== id));
+  };
+
+  const resetVotes = async () => {
+    const { error } = await supabase.from('candidates').update({ votes: 0 });
+    if (error) {
+      console.error('Supabase reset votes error', error);
+      return;
+    }
+    setCandidates(prev => prev.map(c => ({ ...c, votes: 0 })));
+  };
+
+  const exportToPDF = () => {
+    const doc = new jsPDF();
+    const sortedCandidates = candidates.slice().sort((a, b) => b.votes - a.votes);
+
+    doc.setFontSize(18);
+    doc.text('Hasil Perhitungan Suara Calon Ketua', 20, 20);
+    doc.setFontSize(12);
+    doc.text(`Tanggal: ${new Date().toLocaleDateString()}`, 20, 35);
+
+    let y = 50;
+    doc.setFontSize(14);
+    doc.text('Peringkat | Nama | Suara', 20, y);
+    y += 10;
+
+    sortedCandidates.forEach((candidate, index) => {
+      const rank = index + 1;
+      doc.setFontSize(12);
+      doc.text(`${rank} | ${candidate.name} | ${candidate.votes}`, 20, y);
+      y += 10;
+    });
+
+    doc.save('hasil-voting.pdf');
+  };
+
+
+  const controlsHidden = cleanMode;
+  const cardStyle = cleanMode ? 'w-full max-w-none p-8 min-h-[420px]' : 'min-w-[280px] p-3';
+
+  return (
+    <div className="space-y-4">
+      <div className="text-sm font-semibold text-foreground p-2 rounded shadow-sm bg-white/60 border border-border">
+        Auth status: {isAdmin ? 'Admin' : isGuest ? 'Guest' : 'Member'}
+      </div>
+      <div className={`glass-card rounded-xl p-4 transition-all duration-500 ${controlsHidden ? 'max-h-0 opacity-0 overflow-hidden' : 'max-h-96 opacity-100'}`}>
+        {!controlsHidden && <h2 className="text-lg font-bold text-foreground mb-3">Menu Gunakan Hitung Suara Calon Ketua</h2>}
+        {!controlsHidden && (
+          <>
+            {isAdmin && (
+            <form
+            onSubmit={e => {
+              e.preventDefault();
+              addCandidate(newCandidateName, newCandidatePhoto);
+            }}
+            className="space-y-2"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <input
+                value={newCandidateName}
+                onChange={e => setNewCandidateName(e.target.value)}
+                placeholder="Nama calon ketua"
+                className="input input-bordered w-full"
+              />
+              <input
+                value={newCandidatePhoto}
+                onChange={e => setNewCandidatePhoto(e.target.value)}
+                placeholder="URL foto calon (opsional)"
+                className="input input-bordered w-full"
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium">Upload foto kandidat (opsional)</label>
+              <input
+                type="file"
+                accept="image/*"
+                className="file-input file-input-bordered w-full mt-1"
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') {
+                      setNewCandidatePhoto(reader.result);
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+              <button type="submit" className="btn btn-primary w-full">
+                Tambah Calon
+              </button>
+              <button type="button" className="btn btn-secondary w-full" onClick={resetVotes}>
+                Reset Suara
+              </button>
+              <button type="button" className="btn btn-accent w-full" onClick={exportToPDF}>
+                Export PDF
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline w-full"
+                onClick={() => {
+                  setNewCandidateName('');
+                  setNewCandidatePhoto('');
+                  setErrorMessage('');
+                }}
+              >
+                Batal
+              </button>
+            </div>
+          </form>
+          )}
+          {errorMessage && <p className="text-sm text-destructive mt-2">{errorMessage}</p>}
+        </>
+      )}
+      </div>
+
+      <div className={`glass-card rounded-xl p-4 ${fullScreenMode ? 'p-0 border-0 shadow-none bg-transparent' : ''}`}>
+        {!fullScreenMode && <h3 className="text-md font-semibold text-foreground mb-2">Daftar Calon</h3>}
+        {candidates.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Belum ada calon terdaftar.</p>
+        ) : (
+          <div className={`grid ${candidates.length === 1 ? 'grid-cols-1' : candidates.length === 2 ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'} gap-6 place-items-center justify-items-center ${cleanMode ? 'min-h-[70vh] mx-auto max-w-[1160px]' : 'mx-auto'}`}>
+              {(() => {
+                const rankedCandidates = candidates
+                  .slice()
+                  .sort((a, b) => b.votes - a.votes);
+
+                // Display candidates in original order to avoid name swapping on render,
+                // but compute rank from vote order.
+                return candidates.map((candidate, idx) => {
+                  const rank = rankedCandidates.findIndex(c => c.id === candidate.id) + 1;
+                const rankClass =
+                  rank === 1 ? 'bg-amber-100 border-amber-400' :
+                  rank === 2 ? 'bg-slate-100 border-slate-400' :
+                  rank === 3 ? 'bg-amber-50 border-amber-300' :
+                  'bg-white/60 border-border';
+                const cleanLeaderClass = cleanMode && rank === 1 ? 'ring-4 ring-amber-500/70 shadow-[0_0_20px_rgba(245,158,11,0.45)] border-4 border-amber-400' : '';
+
+                return (
+                  <div
+                    id={`candidate-card-${candidate.id}`}
+                    key={candidate.id}
+                    className={`flex-none ${cardStyle} flex flex-col items-center gap-3 rounded-lg border shadow-2xl ${rankClass} ${cleanLeaderClass}`}
+                  >
+                    {!cleanMode && (
+                    <div className="flex items-center justify-center gap-2 w-full">
+                      <span className="text-xs font-bold text-muted-foreground">#{rank}</span>
+                      {rank === 1 && <span className="badge badge-outline badge-primary">Juara 1</span>}
+                      {rank === 2 && <span className="badge badge-outline badge-secondary">Juara 2</span>}
+                      {rank === 3 && <span className="badge badge-outline badge-accent">Juara 3</span>}
+                    </div>
+                    )}
+                    <img
+                      src={candidate.photoUrl || '/profile-placeholder.png'}
+                      alt={candidate.name}
+                      className={`rounded-lg object-contain border border-primary bg-white ${
+                        cleanMode
+                          ? 'h-40 w-40 sm:h-52 sm:w-52 md:h-56 md:w-56'
+                          : 'h-24 w-24 sm:h-28 sm:w-28 md:h-32 md:w-32'
+                      }`}
+                      onError={e => {
+                        const img = e.currentTarget as HTMLImageElement;
+                        if (!img.dataset.fallback) {
+                          img.dataset.fallback = 'true';
+                          img.src = '/profile-placeholder.png';
+                        }
+                      }}
+                    />
+                    {cleanMode ? (
+                      <div className="flex flex-col items-center gap-2 w-full">
+                        <p className="font-bold text-4xl text-foreground tracking-tight truncate">{candidate.name}</p>
+                        <p className="text-8xl font-black text-primary">{candidate.votes}</p>
+                        <div className="flex items-center gap-4 pt-3">
+                          {isAdmin && (
+                            <>
+                              <button
+                                className="btn btn-success btn-lg px-8 py-4"
+                                type="button"
+                                onClick={() => incrementVote(candidate.id)}
+                              >
+                                Tambah
+                              </button>
+                              <button
+                                className="btn btn-error btn-lg px-8 py-4"
+                                type="button"
+                                onClick={() => decrementVote(candidate.id)}
+                              >
+                                Kurang
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ) : fullScreenMode ? (
+                      <div className="mt-4 flex justify-center">
+                        {isAdmin && (
+                          <button
+                            className="btn btn-success btn-lg opacity-75 hover:opacity-100 transition-opacity"
+                            type="button"
+                            onClick={() => incrementVote(candidate.id)}
+                          >
+                            +1 Suara
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex-1 min-w-0 text-center">
+                          <p className={`font-bold text-foreground truncate ${presentationMode ? 'text-3xl' : 'text-base'}`}>{candidate.name}</p>
+                          <p className={`text-primary font-extrabold ${presentationMode ? 'text-4xl' : 'text-sm'}`}>Suara: {candidate.votes}</p>
+                        </div>
+                        <div className={presentationMode ? 'hidden' : 'flex gap-2 flex-wrap justify-center mt-2'}>
+                          {isAdmin && (
+                            <>
+                              <button
+                                className={`btn btn-success ${presentationMode ? 'btn-md' : 'btn-sm'}`}
+                                type="button"
+                                onClick={() => incrementVote(candidate.id)}
+                              >
+                                +1 Suara
+                              </button>
+                              <button
+                                className={`btn btn-warning ${presentationMode ? 'btn-md' : 'btn-sm'}`}
+                                type="button"
+                                onClick={() => decrementVote(candidate.id)}
+                              >
+                                -1 Suara
+                              </button>
+                              <button
+                                className={`btn btn-error ${presentationMode ? 'btn-md' : 'btn-sm'}`}
+                                type="button"
+                                onClick={() => removeCandidate(candidate.id)}
+                              >
+                                Hapus
+                              </button>
+                            </>
+                          )}
+                        </div>
+                  </>
+                    )}
+                  </div>
+                );
+              });
+              })()}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

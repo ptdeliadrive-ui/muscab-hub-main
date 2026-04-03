@@ -1,0 +1,90 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 20% 98%;
+    --foreground: 220 25% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 220 25% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 25% 10%;
+
+    --primary: 215 90% 42%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 40 95% 55%;
+    --secondary-foreground: 220 25% 10%;
+
+    --muted: 210 15% 93%;
+    --muted-foreground: 215 12% 50%;
+
+    --accent: 170 60% 40%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 214 20% 90%;
+    --input: 214 20% 90%;
+    --ring: 215 90% 42%;
+
+    --radius: 0.75rem;
+
+    --sidebar-background: 220 25% 10%;
+    --sidebar-foreground: 210 15% 85%;
+    --sidebar-primary: 215 90% 55%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 220 20% 18%;
+    --sidebar-accent-foreground: 210 15% 90%;
+    --sidebar-border: 220 15% 20%;
+    --sidebar-ring: 215 90% 55%;
+
+    --chart-pdf: 0 72% 51%;
+    --chart-image: 170 60% 40%;
+    --chart-ppt: 40 95% 55%;
+  }
+
+  [data-theme="red"] {
+    --primary: 0 72% 51%;
+    --secondary: 0 50% 60%;
+    --accent: 0 80% 40%;
+    --ring: 0 72% 51%;
+  }
+
+  [data-theme="blue"] {
+    --primary: 215 90% 42%;
+    --secondary: 200 90% 50%;
+    --accent: 190 80% 45%;
+    --ring: 215 90% 42%;
+  }
+
+  [data-theme="green"] {
+    --primary: 142 76% 36%;
+    --secondary: 120 60% 50%;
+    --accent: 160 70% 40%;
+    --ring: 142 76% 36%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+}
+
+@layer utilities {
+  .glass-card {
+    @apply bg-card/80 backdrop-blur-sm border border-border/50 shadow-sm;
+  }
+}

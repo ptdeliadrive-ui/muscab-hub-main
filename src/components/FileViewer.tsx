@@ -1,0 +1,176 @@
+import { useMemo, useState } from 'react';
+import { X, FileText, Image, Presentation, Download, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Document, Page, pdfjs } from 'react-pdf';
+import 'react-pdf/dist/Page/AnnotationLayer.css';
+import 'react-pdf/dist/Page/TextLayer.css';
+import { MaterialFile } from '@/types';
+import { cn } from '@/lib/utils';
+
+pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+
+interface FileViewerProps {
+  file: MaterialFile;
+  onClose: () => void;
+}
+
+export function FileViewer({ file, onClose }: FileViewerProps) {
+  const hasPreviewUrl = Boolean(file.fileUrl && file.fileUrl !== '#');
+  const [pdfPages, setPdfPages] = useState(0);
+  const [activeSlide, setActiveSlide] = useState(1);
+
+  const isUploadedPdf = file.fileType === 'pdf' && hasPreviewUrl;
+  const pdfKey = useMemo(() => `${file.id}-${file.fileUrl}`, [file.id, file.fileUrl]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="relative mx-4 max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-2xl bg-card shadow-2xl animate-fade-in"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            {file.fileType === 'pdf' && <FileText className="h-5 w-5 flex-shrink-0 text-destructive" />}
+            {file.fileType === 'image' && <Image className="h-5 w-5 flex-shrink-0 text-accent" />}
+            {file.fileType === 'ppt' && <Presentation className="h-5 w-5 flex-shrink-0 text-secondary" />}
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-semibold text-foreground">{file.title}</h2>
+              <p className="text-xs text-muted-foreground">{file.category} • {file.size}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={hasPreviewUrl ? file.fileUrl : undefined}
+              download={hasPreviewUrl ? true : undefined}
+              className={cn(
+                'flex h-8 w-8 items-center justify-center rounded-lg bg-muted transition-colors',
+                hasPreviewUrl ? 'text-foreground hover:bg-muted/80' : 'pointer-events-none text-muted-foreground/50'
+              )}
+              aria-disabled={!hasPreviewUrl}
+            >
+              <Download className="h-4 w-4" />
+            </a>
+            <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted transition-colors hover:bg-muted/80">
+              <X className="h-4 w-4 text-foreground" />
+            </button>
+          </div>
+        </div>
+
+        <div className="max-h-[calc(90vh-60px)] overflow-auto p-6">
+          {file.fileType === 'image' && (
+            hasPreviewUrl ? (
+              <img src={file.fileUrl} alt={file.title} className="max-h-[70vh] w-full rounded-lg object-contain" />
+            ) : (
+              <div className="flex min-h-[400px] flex-col items-center justify-center rounded-xl bg-muted p-8 text-center">
+                <Image className="mb-4 h-20 w-20 text-accent/40" />
+                <p className="text-sm text-muted-foreground">Preview gambar belum tersedia.</p>
+              </div>
+            )
+          )}
+
+          {file.fileType === 'pdf' && (
+            isUploadedPdf ? (
+              <div className="space-y-4">
+                <div className="overflow-hidden rounded-xl border border-border bg-background p-3 md:p-4">
+                  <Document
+                    key={pdfKey}
+                    file={file.fileUrl}
+                    loading={<div className="py-16 text-center text-sm text-muted-foreground">Memuat PDF...</div>}
+                    error={<div className="py-16 text-center text-sm text-destructive">PDF tidak bisa ditampilkan. Silakan unduh file dari tombol di atas.</div>}
+                    onLoadSuccess={({ numPages }) => setPdfPages(numPages)}
+                  >
+                    <div className="flex flex-col items-center gap-4">
+                      {Array.from({ length: pdfPages || 1 }, (_, index) => (
+                        <Page
+                          key={index + 1}
+                          pageNumber={index + 1}
+                          width={Math.min(window.innerWidth - 120, 820)}
+                          className="max-w-full overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+                          renderTextLayer
+                          renderAnnotationLayer
+                        />
+                      ))}
+                    </div>
+                  </Document>
+                </div>
+                <p className="text-center text-xs text-muted-foreground">
+                  Preview PDF ditampilkan langsung di aplikasi tanpa viewer Chrome.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex min-h-[400px] flex-col items-center justify-center rounded-xl bg-muted p-8">
+                  <FileText className="mb-4 h-20 w-20 text-destructive/40" />
+                  <h3 className="mb-1 text-lg font-semibold text-foreground">{file.title}</h3>
+                  <p className="mb-4 text-sm text-muted-foreground">Dokumen PDF • {file.size}</p>
+                  <div className="w-full max-w-md rounded-lg border border-border bg-card p-6">
+                    <div className="space-y-2">
+                      {[...Array(8)].map((_, index) => (
+                        <div key={index} className="h-3 rounded bg-muted" style={{ width: `${60 + Math.random() * 40}%` }} />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )
+          )}
+
+          {file.fileType === 'ppt' && (
+            hasPreviewUrl ? (
+              <div className="flex min-h-[400px] flex-col items-center justify-center rounded-xl border border-border bg-muted/40 p-8 text-center">
+                <Presentation className="mb-4 h-16 w-16 text-secondary" />
+                <h3 className="mb-2 text-lg font-semibold text-foreground">{file.title}</h3>
+                <p className="max-w-lg text-sm text-muted-foreground">
+                  File PowerPoint berhasil diunggah. Preview slide langsung belum tersedia, tetapi file sudah bisa diunduh dari tombol di atas.
+                </p>
+                <a
+                  href={file.fileUrl}
+                  download
+                  className="mt-5 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  Unduh PowerPoint
+                </a>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  {[1, 2, 3, 4].map(slide => (
+                    <div
+                      key={slide}
+                      className={cn(
+                        'flex aspect-video flex-col items-center justify-center rounded-xl border p-4 transition-colors',
+                        activeSlide === slide ? 'border-primary bg-primary/5' : 'border-border bg-muted'
+                      )}
+                    >
+                      <Presentation className="mb-2 h-8 w-8 text-secondary/50" />
+                      <span className="text-xs font-medium text-muted-foreground">Slide {slide}</span>
+                      <div className="mt-2 w-full space-y-1.5">
+                        {[...Array(3)].map((_, index) => (
+                          <div key={index} className="h-2 rounded bg-card" style={{ width: `${50 + Math.random() * 50}%` }} />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-center gap-3">
+                  <button
+                    onClick={() => setActiveSlide(prev => Math.max(1, prev - 1))}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted transition-colors hover:bg-muted/80"
+                  >
+                    <ChevronLeft className="h-4 w-4 text-foreground" />
+                  </button>
+                  <span className="text-sm font-medium text-muted-foreground">Slide {activeSlide} / 4</span>
+                  <button
+                    onClick={() => setActiveSlide(prev => Math.min(4, prev + 1))}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted transition-colors hover:bg-muted/80"
+                  >
+                    <ChevronRight className="h-4 w-4 text-foreground" />
+                  </button>
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
