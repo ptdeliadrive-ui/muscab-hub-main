@@ -12,6 +12,15 @@ dist
 dist-ssr
 *.local
 
+# Temporary helper scripts and tooling
+check-materials.js
+migrate_base64.py
+tmp_playwright_check.mjs
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

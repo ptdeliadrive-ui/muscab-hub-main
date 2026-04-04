@@ -12,7 +12,7 @@ import { UploadModal } from '@/components/UploadModal';
 import { MaterialFile, Category, FileType } from '@/types';
 
 export default function Materials() {
-  const { user, filteredFiles, searchQuery, setSearchQuery, categoryFilter, setCategoryFilter, typeFilter, setTypeFilter, categories, bookmarks, toggleBookmark, deleteFile } = useApp();
+  const { user, filteredFiles, searchQuery, setSearchQuery, categoryFilter, setCategoryFilter, typeFilter, setTypeFilter, categories, bookmarks, toggleBookmark, deleteFile, loading } = useApp();
   const { isAdmin } = useAuth();
   const [viewingFile, setViewingFile] = useState<MaterialFile | null>(null);
   const [showUpload, setShowUpload] = useState(false);
