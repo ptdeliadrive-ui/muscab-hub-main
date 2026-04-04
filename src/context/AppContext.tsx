@@ -36,10 +36,34 @@ interface AppContextValue extends AppState {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+const MATERIALS_CACHE_KEY = 'materials_cache';
+const MATERIALS_CACHE_TTL = 30 * 1000; // 30 seconds
+
+const getCachedMaterials = (): MaterialFile[] => {
+  if (typeof window === 'undefined') return [];
+  const raw = localStorage.getItem(MATERIALS_CACHE_KEY);
+  if (!raw) return [];
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.files) || typeof parsed.time !== 'number') return [];
+    if (Date.now() - parsed.time > MATERIALS_CACHE_TTL) return [];
+    return parsed.files as MaterialFile[];
+  } catch {
+    return [];
+  }
+};
+
+const saveMaterialsCache = (files: MaterialFile[]) => {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(MATERIALS_CACHE_KEY, JSON.stringify({ time: Date.now(), files }));
+};
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const initialCachedFiles = getCachedMaterials();
   const [user, setUser] = useState<User>({ name: 'Admin User', role: 'admin' });
-  const [files, setFiles] = useState<MaterialFile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [files, setFiles] = useState<MaterialFile[]>(initialCachedFiles);
+  const [loading, setLoading] = useState(initialCachedFiles.length === 0);
   const [bookmarks, setBookmarks] = useState<Set<string>>(() => {
     const saved = localStorage.getItem('bookmarks');
     return saved ? new Set(JSON.parse(saved)) : new Set<string>();
@@ -55,21 +79,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const { data, error } = await supabase
           .from('materials')
-          .select('*')
+          .select('id,title,category,file_type,upload_date,file_url,thumbnail_url,views,size')
           .order('created_at', { ascending: false });
 
         if (!error && data) {
-          setFiles(data.map(row => ({
+          const formatted = data.map(row => ({
             id: row.id,
             title: row.title,
             category: row.category,
             fileType: row.file_type as FileType,
             uploadDate: row.upload_date,
-            fileUrl: row.file_data || row.file_url,
-            thumbnailUrl: row.file_type === 'image' ? (row.file_data || row.thumbnail_url || undefined) : (row.thumbnail_url || undefined),
+            fileUrl: row.file_url,
+            thumbnailUrl: row.file_type === 'image' ? (row.file_url || row.thumbnail_url || undefined) : (row.thumbnail_url || undefined),
             views: row.views,
             size: row.size,
-          })));
+          }));
+
+          setFiles(formatted);
+          saveMaterialsCache(formatted);
         } else if (error) {
           console.error('Supabase fetch materials error', error);
         }
@@ -79,6 +106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
       }
     };
+
     void fetchFiles();
   }, []);
 
@@ -113,22 +141,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }).select().single();
 
     if (!error && data) {
-      setFiles(prev => [{
-        id: data.id,
-        title: data.title,
-        category: data.category,
-        fileType: data.file_type as FileType,
-        uploadDate: data.upload_date,
-        fileUrl: data.file_data || data.file_url,
-        thumbnailUrl: data.file_type === 'image' ? (data.file_data || data.thumbnail_url || undefined) : (data.thumbnail_url || undefined),
-        views: data.views,
-        size: data.size,
-      }, ...prev]);
+      setFiles(prev => {
+        const next = [{
+          id: data.id,
+          title: data.title,
+          category: data.category,
+          fileType: data.file_type as FileType,
+          uploadDate: data.upload_date,
+          fileUrl: data.file_data || data.file_url,
+          thumbnailUrl: data.file_type === 'image' ? (data.file_data || data.thumbnail_url || undefined) : (data.thumbnail_url || undefined),
+          views: data.views,
+          size: data.size,
+        }, ...prev];
+        saveMaterialsCache(next);
+        return next;
+      });
     }
   }, []);
 
   const deleteFile = useCallback(async (id: string) => {
-    setFiles(prev => prev.filter(f => f.id !== id));
+    setFiles(prev => {
+      const next = prev.filter(f => f.id !== id);
+      saveMaterialsCache(next);
+      return next;
+    });
     await supabase.from('materials').delete().eq('id', id);
   }, []);
 

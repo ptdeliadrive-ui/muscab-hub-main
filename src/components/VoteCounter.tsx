@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import jsPDF from 'jspdf';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/context/AuthContext';
@@ -27,11 +27,22 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
 
   console.log('VoteCounter auth status', { isAdmin, isGuest, userEmail: user?.email });
 
-  // Load candidates from Supabase
+  // Load candidates with caching
   useEffect(() => {
     const loadCandidates = async () => {
       try {
         console.log('Loading candidates, isAdmin:', isAdmin);
+
+        // Check cache first
+        const cached = localStorage.getItem('candidates_cache');
+        const cacheTime = localStorage.getItem('candidates_cache_time');
+        const now = Date.now();
+
+        if (cached && cacheTime && (now - parseInt(cacheTime)) < 30000) { // 30s cache
+          setCandidates(JSON.parse(cached));
+          return;
+        }
+
         const { data, error } = await supabase
           .from('candidates')
           .select('*')
@@ -45,12 +56,16 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
         }
 
         if (data) {
-          setCandidates(data.map(c => ({
+          const formatted = data.map(c => ({
             id: c.id,
             name: c.name,
             votes: c.votes,
             photoUrl: c.photo_url || '',
-          })));
+          }));
+          setCandidates(formatted);
+          // Cache for 30 seconds
+          localStorage.setItem('candidates_cache', JSON.stringify(formatted));
+          localStorage.setItem('candidates_cache_time', now.toString());
         }
       } catch (err) {
         console.error('Exception fetching candidates', err);
@@ -64,6 +79,40 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   const [lastVotedCandidateId, setLastVotedCandidateId] = useState<string | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const [lastVotedCandidate, setLastVotedCandidate] = useState<Candidate | null>(null);
+  const [lastClickTime, setLastClickTime] = useState<number>(0);
+  const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+
+  const debouncedUpdateVote = useCallback(async (id: string, isIncrement: boolean) => {
+    if (debounceTimer.current) {
+      clearTimeout(debounceTimer.current);
+    }
+
+    debounceTimer.current = setTimeout(async () => {
+      const pureCandidate = candidates.find(c => c.id === id);
+      if (!pureCandidate) return;
+
+      const newVotes = isIncrement ? pureCandidate.votes + 1 : Math.max(0, pureCandidate.votes - 1);
+
+      const { error } = await supabase
+        .from('candidates')
+        .update({ votes: newVotes })
+        .eq('id', id);
+
+      if (error) {
+        console.error('Supabase update vote error', error);
+        // Reload candidates on error
+        const { data } = await supabase.from('candidates').select('*').order('votes', { ascending: false });
+        if (data) {
+          setCandidates(data.map(c => ({
+            id: c.id,
+            name: c.name,
+            votes: c.votes,
+            photoUrl: c.photo_url || '',
+          })));
+        }
+      }
+    }, 500); // 500ms debounce
+  }, [candidates]);
 
 
 
@@ -148,73 +197,36 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
     setErrorMessage('');
   };
 
-  const incrementVote = async (id: string) => {
-    const pureCandidate = candidates.find(c => c.id === id);
-    if (!pureCandidate) return;
+  const incrementVote = useCallback((id: string) => {
+    const now = Date.now();
+    if (now - lastClickTime < 200) return; // Rate limit: 200ms between clicks
+    setLastClickTime(now);
 
-    const updatedVotes = pureCandidate.votes + 1;
-    const { data, error } = await supabase
-      .from('candidates')
-      .update({ votes: updatedVotes })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Supabase update vote error', error);
-      return;
-    }
-
-    if (data) {
-      const updated = candidates.map(c =>
-        c.id === id ? { ...c, votes: data.votes } : c
-      );
-      setCandidates(updated);
+    setCandidates(prev => prev.map(c =>
+      c.id === id ? { ...c, votes: c.votes + 1 } : c
+    ));
+    const candidate = candidates.find(c => c.id === id);
+    if (candidate) {
       setLastVotedCandidate({
-        id: data.id,
-        name: data.name,
-        votes: data.votes,
-        photoUrl: data.photo_url || '',
-      });
-
-      const sortedAfter = updated.slice().sort((a, b) => b.votes - a.votes);
-      if (sortedAfter[0]?.id === id) {
-        // Confetti disabled to prevent UI movement
-        // setShowConfetti(true);
-        // setTimeout(() => setShowConfetti(false), 5000);
-      }
-    }
-  };
-
-  const decrementVote = async (id: string) => {
-    const pureCandidate = candidates.find(c => c.id === id);
-    if (!pureCandidate) return;
-
-    const updatedVotes = Math.max(0, pureCandidate.votes - 1);
-    const { data, error } = await supabase
-      .from('candidates')
-      .update({ votes: updatedVotes })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('Supabase decrement vote error', error);
-      return;
-    }
-
-    if (data) {
-      const updated = candidates.map(c =>
-        c.id === id ? { ...c, votes: data.votes } : c
-      );
-      setCandidates(updated);
-      // Optional feedback for decrement
-      toast({
-        title: 'Suara Dikurangi',
-        description: `Suara -1 untuk ${data.name}`,
+        id: candidate.id,
+        name: candidate.name,
+        votes: candidate.votes + 1,
+        photoUrl: candidate.photoUrl || '',
       });
     }
-  };
+    debouncedUpdateVote(id, true);
+  }, [candidates, debouncedUpdateVote, lastClickTime]);
+
+  const decrementVote = useCallback((id: string) => {
+    const now = Date.now();
+    if (now - lastClickTime < 200) return; // Rate limit: 200ms between clicks
+    setLastClickTime(now);
+
+    setCandidates(prev => prev.map(c =>
+      c.id === id ? { ...c, votes: Math.max(0, c.votes - 1) } : c
+    ));
+    debouncedUpdateVote(id, false);
+  }, [debouncedUpdateVote, lastClickTime]);
 
   const removeCandidate = async (id: string) => {
     const { error } = await supabase.from('candidates').delete().eq('id', id);

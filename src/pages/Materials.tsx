@@ -4,6 +4,7 @@ import { Search, SlidersHorizontal, Plus, LayoutGrid, List, FileText, Image, Pre
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { FileCard } from '@/components/FileCard';
+import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { FileViewer } from '@/components/FileViewer';
 import { UploadModal } from '@/components/UploadModal';
@@ -95,7 +96,19 @@ export default function Materials() {
       </div>
 
       {/* Grid */}
-      {filteredFiles.length > 0 ? (
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {Array.from({ length: 8 }).map((_, index) => (
+            <div key={index} className="glass-card rounded-xl p-4 space-y-4 animate-fade-in">
+              <Skeleton className="h-40 rounded-xl" />
+              <div className="space-y-2">
+                <Skeleton className="h-4 rounded-md" />
+                <Skeleton className="h-3 rounded-md w-3/4" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredFiles.length > 0 ? (
         viewMode === 'grid' ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {filteredFiles.map(file => (

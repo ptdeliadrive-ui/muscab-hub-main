@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { X, Upload, FileText, Image, Presentation, Plus } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
+import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { FileType, Category } from '@/types';
 
@@ -39,6 +40,27 @@ const fileToBase64 = (file: File): Promise<string> => {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+};
+
+const getFilePath = (file: File, title: string) => {
+  const extension = file.name.split('.').pop() ?? 'bin';
+  const safeTitle = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `materials/${safeTitle || 'file'}-${Date.now()}.${extension}`;
+};
+
+const uploadToStorage = async (file: File, title: string) => {
+  const path = getFilePath(file, title);
+  const { error: uploadError } = await supabase.storage.from('materials').upload(path, file, {
+    cacheControl: '3600',
+    upsert: false,
+  });
+
+  if (uploadError) {
+    return null;
+  }
+
+  const { data } = supabase.storage.from('materials').getPublicUrl(path);
+  return data?.publicUrl ?? null;
 };
 
 export function UploadModal({ onClose }: UploadModalProps) {
@@ -103,23 +125,41 @@ export function UploadModal({ onClose }: UploadModalProps) {
     if (!selectedFile || !fileType) { setUploadError('Pilih file terlebih dahulu.'); return; }
 
     setIsUploading(true);
-    try {
-      const base64Data = await fileToBase64(selectedFile);
+    setUploadError('');
 
-      await addFile({
-        id: '',
-        title: title.trim(),
-        category,
-        fileType,
-        uploadDate: new Date().toISOString().split('T')[0],
-        fileUrl: '',
-        thumbnailUrl: fileType === 'image' ? '' : undefined,
-        views: 0,
-        size: formatFileSize(selectedFile.size),
-      }, base64Data);
+    try {
+      const publicUrl = await uploadToStorage(selectedFile, title.trim());
+
+      if (publicUrl) {
+        await addFile({
+          id: '',
+          title: title.trim(),
+          category,
+          fileType,
+          uploadDate: new Date().toISOString().split('T')[0],
+          fileUrl: publicUrl,
+          thumbnailUrl: fileType === 'image' ? publicUrl : undefined,
+          views: 0,
+          size: formatFileSize(selectedFile.size),
+        });
+      } else {
+        const base64Data = await fileToBase64(selectedFile);
+        await addFile({
+          id: '',
+          title: title.trim(),
+          category,
+          fileType,
+          uploadDate: new Date().toISOString().split('T')[0],
+          fileUrl: '',
+          thumbnailUrl: fileType === 'image' ? '' : undefined,
+          views: 0,
+          size: formatFileSize(selectedFile.size),
+        }, base64Data);
+      }
 
       onClose();
-    } catch {
+    } catch (error) {
+      console.error('Upload error', error);
       setUploadError('Gagal mengupload file. Silakan coba lagi.');
     } finally {
       setIsUploading(false);

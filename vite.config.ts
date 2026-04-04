@@ -19,8 +19,6 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
-      react: path.resolve(__dirname, "node_modules/react"),
-      "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
     },
     dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime", "@tanstack/react-query", "@tanstack/query-core", "next-themes"],
   },
@@ -36,7 +34,6 @@ export default defineConfig(({ mode }) => ({
             if (id.includes("@tanstack")) return "vendor-tanstack";
             if (id.includes("@supabase")) return "vendor-supabase";
             if (id.includes("next-themes")) return "vendor-next-themes";
-            if (id.includes("react")) return "vendor-react";
             return "vendor";
           }
         },
