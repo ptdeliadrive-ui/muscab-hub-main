@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, ReactNode, useRef } from 'react';
 import { User, Session, AuthError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -32,102 +32,41 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [isGuest, setIsGuest] = useState(true); // Default to guest
+  const [isGuest, setIsGuest] = useState(true);
 
-  useEffect(() => {
-    let active = true;
+  const isInitializedRef = useRef(false);
+  const isUpdatingRef = useRef(false);
 
-    const checkAdminRole = async (userId: string | undefined, userEmail?: string | null) => {
-      if (!userId) {
-        return false;
-      }
+  const checkAdminRole = async (userId: string | undefined, userEmail?: string | null) => {
+    if (!userId) return false;
 
-      const adminEmails = (import.meta.env.VITE_ADMIN_EMAILS || '')
-        .split(',')
-        .map(email => email.trim().toLowerCase())
-        .filter(Boolean);
+    const adminEmails = (import.meta.env.VITE_ADMIN_EMAILS || '')
+      .split(',')
+      .map(email => email.trim().toLowerCase())
+      .filter(Boolean);
 
-      const isEmailAdmin = userEmail ? adminEmails.includes(userEmail.toLowerCase()) : false;
+    const isEmailAdmin = userEmail ? adminEmails.includes(userEmail.toLowerCase()) : false;
 
-      try {
-        console.log('[AuthContext] checkAdminRole', { userId, userEmail, isEmailAdmin });
+    try {
+      if (isEmailAdmin) return true;
+      return false;
+    } catch (err) {
+      console.error('checkAdminRole failed', err);
+      return isEmailAdmin;
+    }
+  };
 
-        // Jika email admin sudah dikonfigurasi, segera set admin tanpa query lewat RLS yang sedang bermasalah.
-        if (isEmailAdmin) {
-          return true;
-        }
+  const updateAuthState = async (session: Session | null, skipLoading = false) => {
+    if (isUpdatingRef.current) return;
+    isUpdatingRef.current = true;
 
-        // Jika RLS profile belum valid / query gagal karena policy recursion, determinasinya lewat email fallback.
-        // Kita kena cut out query `profiles` untuk mencegah 500 error policy recursion.
-        return false;
-      } catch (err) {
-        console.error('checkAdminRole failed', err);
-        return isEmailAdmin;
-      }
-    };
+    try {
+      if (!skipLoading) setLoading(true);
 
-    const initializeAuth = async () => {
-      setLoading(true);
-      try {
-        const timeout = new Promise<{ data: { session: null }; error: Error }>((resolve) =>
-          setTimeout(() => resolve({ data: { session: null }, error: new Error('getSession timed out') }), 5000)
-        );
-
-        const response = await Promise.race([supabase.auth.getSession(), timeout]);
-
-        if (!active) return;
-
-        // normalize response
-        const session = 'data' in response ? response.data.session : null;
-        const error = 'error' in response ? response.error : null;
-
-        if (error) {
-          console.error('Supabase getSession error', error);
-          setSession(null);
-          setUser(null);
-          setIsGuest(true);
-          setIsAdmin(false);
-          return;
-        }
-
-        setSession(session);
-        setUser(session?.user ?? null);
-        setIsGuest(!session);
-        console.log('[AuthContext] getSession', { session });
-
-        if (session?.user?.id) {
-          const isAdminResolved = await checkAdminRole(session.user.id, session.user.email);
-          if (active) {
-            // Fallback: if admin email explicitly configured, enforce admin role.
-            const adminEmails = (import.meta.env.VITE_ADMIN_EMAILS || '')
-              .split(',')
-              .map(e => e.trim().toLowerCase())
-              .filter(Boolean);
-            const emailIsAdmin = session.user.email ? adminEmails.includes(session.user.email.toLowerCase()) : false;
-            setIsAdmin(isAdminResolved || emailIsAdmin);
-          }
-        } else {
-          setIsAdmin(false);
-        }
-      } catch (err) {
-        console.error('Supabase getSession threw error', err);
-        setSession(null);
-        setUser(null);
-        setIsGuest(true);
-        setIsAdmin(false);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    initializeAuth();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
       setSession(session);
       setUser(session?.user ?? null);
       setIsGuest(!session);
+
       if (session?.user?.id) {
         const adminResolved = await checkAdminRole(session.user.id, session.user.email);
         const adminEmails = (import.meta.env.VITE_ADMIN_EMAILS || '')
@@ -139,11 +78,61 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       } else {
         setIsAdmin(false);
       }
+    } catch (error) {
+      console.error('Error updating auth state:', error);
+      setSession(null);
+      setUser(null);
+      setIsGuest(true);
+      setIsAdmin(false);
+    } finally {
       setLoading(false);
+      isUpdatingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    let mounted = true;
+
+    const initializeAuth = async () => {
+      if (isInitializedRef.current) return;
+
+      try {
+        const timeout = new Promise<{ data: { session: null }; error: Error }>((resolve) =>
+          setTimeout(() => resolve({ data: { session: null }, error: new Error('getSession timed out') }), 5000)
+        );
+
+        const response = await Promise.race([supabase.auth.getSession(), timeout]);
+
+        if (!mounted) return;
+
+        const session = 'data' in response ? response.data.session : null;
+        const error = 'error' in response ? response.error : null;
+
+        if (error) {
+          console.error('Supabase getSession error', error);
+          await updateAuthState(null);
+          return;
+        }
+
+        await updateAuthState(session);
+        isInitializedRef.current = true;
+      } catch (err) {
+        console.error('Supabase getSession threw error', err);
+        if (mounted) await updateAuthState(null);
+      }
+    };
+
+    initializeAuth();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return;
+      await updateAuthState(session, true);
     });
 
     return () => {
-      active = false;
+      mounted = false;
       subscription.unsubscribe();
     };
   }, []);
@@ -163,22 +152,20 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     });
 
     if (!error && data.user) {
-      // Ensure signup user has an admin role when using signUp flow
       await supabase.from('profiles').upsert({
         id: data.user.id,
-        email: data.user.email,
         role: 'admin',
       });
     }
 
-    return { error };
+    return { data, error };
   };
 
   const signOut = async () => {
     await supabase.auth.signOut();
   };
 
-  const value = {
+  const value: AuthContextType = {
     user,
     session,
     loading,

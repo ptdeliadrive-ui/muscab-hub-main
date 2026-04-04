@@ -9,7 +9,7 @@ interface UploadModalProps {
   onClose: () => void;
 }
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB limit
 const ACCEPTED_FILE_TYPES = '.pdf,.ppt,.pptx,image/png,image/jpeg,image/jpg';
 
 const fileTypes: { value: FileType; label: string; icon: typeof FileText }[] = [

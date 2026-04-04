@@ -25,13 +25,13 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   const { toast } = useToast();
   const { isAdmin, isGuest, user } = useAuth();
 
-  console.log('VoteCounter auth status', { isAdmin, isGuest, userEmail: user?.email });
+  // console.log('VoteCounter auth status', { isAdmin, isGuest, userEmail: user?.email });
 
   // Load candidates with caching
   useEffect(() => {
     const loadCandidates = async () => {
       try {
-        console.log('Loading candidates, isAdmin:', isAdmin);
+        // console.log('Loading candidates, isAdmin:', isAdmin);
 
         // Check cache first
         const cached = localStorage.getItem('candidates_cache');
@@ -48,7 +48,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
           .select('*')
           .order('votes', { ascending: false });
 
-        console.log('Candidates query result:', { data, error });
+        // console.log('Candidates query result:', { data, error });
 
         if (error) {
           console.error('Supabase fetch candidates error', error);

@@ -42,6 +42,7 @@ export function FileCard({ file, onView }: FileCardProps) {
               'h-8 w-8 rounded-full flex items-center justify-center backdrop-blur-sm transition-colors',
               isBookmarked ? 'bg-secondary text-secondary-foreground' : 'bg-card/80 text-muted-foreground hover:text-foreground'
             )}
+            aria-label={isBookmarked ? 'Hapus dari favorit' : 'Tambah ke favorit'}
           >
             <Star className={cn('h-4 w-4', isBookmarked && 'fill-current')} />
           </button>
@@ -49,6 +50,7 @@ export function FileCard({ file, onView }: FileCardProps) {
             <button
               onClick={e => { e.stopPropagation(); deleteFile(file.id); }}
               className="h-8 w-8 rounded-full bg-card/80 text-muted-foreground hover:text-destructive flex items-center justify-center backdrop-blur-sm transition-colors"
+              aria-label="Hapus file"
             >
               <Trash2 className="h-4 w-4" />
             </button>

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { MaterialFile, User, UserRole, Category, FileType } from '@/types';
 import { defaultCategories } from '@/data/mockData';
 import { supabase } from '@/integrations/supabase/client';
+import { useToast } from '@/hooks/use-toast';
 
 interface CategoryItem {
   name: string;
@@ -158,7 +159,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     } else if (error) {
       console.error('Add file failed:', error);
-      // Could add toast notification here
+      // TODO: Add toast notification: "Gagal menambah file"
     }
   }, []);
 
@@ -176,7 +177,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       console.error('Delete file failed:', error);
       setFiles(originalFiles); // Rollback on failure
       saveMaterialsCache(originalFiles);
-      // Could add toast notification here
+      // TODO: Add toast notification: "Gagal menghapus file"
     }
   }, [files]);
 
