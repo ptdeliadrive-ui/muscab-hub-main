@@ -4,7 +4,7 @@
   "framework": "vite",
   "regions": ["sin1"],
   "functions": {
-    "src/**/*": {
+    "api/**/*.js": {
       "maxDuration": 10
     }
   }
