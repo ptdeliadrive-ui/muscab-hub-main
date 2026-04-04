@@ -2,10 +2,5 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
-  "regions": ["sin1", "hnd1", "icn1"],
-  "functions": {
-    "src/**/*": {
-      "maxDuration": 10
-    }
-  }
+  "regions": ["sin1", "hnd1", "icn1"]
 }
