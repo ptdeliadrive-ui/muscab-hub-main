@@ -88,10 +88,10 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
     }
 
     debounceTimer.current = setTimeout(async () => {
-      const pureCandidate = candidates.find(c => c.id === id);
-      if (!pureCandidate) return;
+      const candidate = candidates.find(c => c.id === id);
+      if (!candidate) return;
 
-      const newVotes = isIncrement ? pureCandidate.votes + 1 : Math.max(0, pureCandidate.votes - 1);
+      const newVotes = isIncrement ? candidate.votes + 1 : Math.max(0, candidate.votes - 1);
 
       const { error } = await supabase
         .from('candidates')
@@ -112,7 +112,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
         }
       }
     }, 500); // 500ms debounce
-  }, [candidates]);
+  }, []); // Remove candidates dependency
 
 
 
@@ -148,6 +148,15 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
     // Jika ingin masih ada feedback, bisa pake suara (TTS) saja:
     announceCandidate(lastVotedCandidate.name);
   }, [lastVotedCandidate]);
+
+  // Cleanup debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+      }
+    };
+  }, []);
 
   const announceCandidate = (name: string) => {
     if ('speechSynthesis' in window) {

@@ -16,7 +16,7 @@ interface FileViewerProps {
 export function FileViewer({ file, onClose }: FileViewerProps) {
   const hasPreviewUrl = Boolean(file.fileUrl && file.fileUrl !== '#');
   const [pdfPages, setPdfPages] = useState(0);
-  const [activeSlide, setActiveSlide] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const isUploadedPdf = file.fileType === 'pdf' && hasPreviewUrl;
   const pdfKey = useMemo(() => `${file.id}-${file.fileUrl}`, [file.id, file.fileUrl]);
@@ -76,21 +76,43 @@ export function FileViewer({ file, onClose }: FileViewerProps) {
                     file={file.fileUrl}
                     loading={<div className="py-16 text-center text-sm text-muted-foreground">Memuat PDF...</div>}
                     error={<div className="py-16 text-center text-sm text-destructive">PDF tidak bisa ditampilkan. Silakan unduh file dari tombol di atas.</div>}
-                    onLoadSuccess={({ numPages }) => setPdfPages(numPages)}
+                    onLoadSuccess={({ numPages }) => {
+                      setPdfPages(numPages);
+                      setCurrentPage(1);
+                    }}
                   >
                     <div className="flex flex-col items-center gap-4">
-                      {Array.from({ length: pdfPages || 1 }, (_, index) => (
-                        <Page
-                          key={index + 1}
-                          pageNumber={index + 1}
-                          width={Math.min(window.innerWidth - 120, 820)}
-                          className="max-w-full overflow-hidden rounded-lg border border-border bg-card shadow-sm"
-                          renderTextLayer
-                          renderAnnotationLayer
-                        />
-                      ))}
+                      <Page
+                        key={currentPage}
+                        pageNumber={currentPage}
+                        width={Math.min(window.innerWidth - 120, 820)}
+                        className="max-w-full overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+                        renderTextLayer
+                        renderAnnotationLayer
+                      />
                     </div>
                   </Document>
+                  {pdfPages > 1 && (
+                    <div className="flex items-center justify-center gap-2 mt-4">
+                      <button
+                        onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                        disabled={currentPage === 1}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted transition-colors hover:bg-muted/80 disabled:opacity-50"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <span className="text-sm text-muted-foreground">
+                        Halaman {currentPage} dari {pdfPages}
+                      </span>
+                      <button
+                        onClick={() => setCurrentPage(prev => Math.min(pdfPages, prev + 1))}
+                        disabled={currentPage === pdfPages}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted transition-colors hover:bg-muted/80 disabled:opacity-50"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <p className="text-center text-xs text-muted-foreground">
                   Preview PDF ditampilkan langsung di aplikasi tanpa viewer Chrome.

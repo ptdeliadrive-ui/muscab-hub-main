@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import { MaterialFile, User, UserRole, Category, FileType } from '@/types';
 import { defaultCategories } from '@/data/mockData';
 import { supabase } from '@/integrations/supabase/client';
@@ -156,17 +156,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveMaterialsCache(next);
         return next;
       });
+    } else if (error) {
+      console.error('Add file failed:', error);
+      // Could add toast notification here
     }
   }, []);
 
   const deleteFile = useCallback(async (id: string) => {
+    const originalFiles = files;
     setFiles(prev => {
       const next = prev.filter(f => f.id !== id);
       saveMaterialsCache(next);
       return next;
     });
-    await supabase.from('materials').delete().eq('id', id);
-  }, []);
+
+    const { error } = await supabase.from('materials').delete().eq('id', id);
+
+    if (error) {
+      console.error('Delete file failed:', error);
+      setFiles(originalFiles); // Rollback on failure
+      saveMaterialsCache(originalFiles);
+      // Could add toast notification here
+    }
+  }, [files]);
 
   const addCategory = useCallback((cat: CategoryItem) => {
     setCategories(prev => {
@@ -175,29 +187,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const filteredFiles = files.filter(f => {
+  const filteredFiles = useMemo(() => files.filter(f => {
     if (searchQuery && !f.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     if (categoryFilter !== 'all' && f.category !== categoryFilter) return false;
     if (typeFilter !== 'all' && f.fileType !== typeFilter) return false;
     return true;
-  });
+  }), [files, searchQuery, categoryFilter, typeFilter]);
 
-  const bookmarkedFiles = files.filter(f => bookmarks.has(f.id));
+  const bookmarkedFiles = useMemo(() => files.filter(f => bookmarks.has(f.id)), [files, bookmarks]);
 
-  const stats = {
+  const stats = useMemo(() => ({
     total: files.length,
     pdf: files.filter(f => f.fileType === 'pdf').length,
     image: files.filter(f => f.fileType === 'image').length,
     ppt: files.filter(f => f.fileType === 'ppt').length,
     totalViews: files.reduce((s, f) => s + f.views, 0),
-  };
+  }), [files]);
+
+  const contextValue = useMemo(() => ({
+    user, files, bookmarks, searchQuery, categoryFilter, typeFilter, categories, loading,
+    setRole, toggleBookmark, setSearchQuery, setCategoryFilter, setTypeFilter,
+    addFile, deleteFile, addCategory, filteredFiles, bookmarkedFiles, stats,
+  }), [user, files, bookmarks, searchQuery, categoryFilter, typeFilter, categories, loading, setRole, toggleBookmark, setSearchQuery, setCategoryFilter, setTypeFilter, addFile, deleteFile, addCategory, filteredFiles, bookmarkedFiles, stats]);
 
   return (
-    <AppContext.Provider value={{
-      user, files, bookmarks, searchQuery, categoryFilter, typeFilter, categories, loading,
-      setRole, toggleBookmark, setSearchQuery, setCategoryFilter, setTypeFilter,
-      addFile, deleteFile, addCategory, filteredFiles, bookmarkedFiles, stats,
-    }}>
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

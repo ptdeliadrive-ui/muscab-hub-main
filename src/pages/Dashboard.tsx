@@ -3,7 +3,7 @@ import { useApp } from '@/context/AppContext';
 import { FileCard } from '@/components/FileCard';
 import { FileViewer } from '@/components/FileViewer';
 import { MaterialFile } from '@/types';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Files, Eye, FileText, Image as ImageIcon, Presentation, ArrowRight, Gavel, ClipboardList, Camera, BookOpen } from 'lucide-react';
 
@@ -36,8 +36,15 @@ export default function Dashboard() {
     localStorage.setItem('muscab-vote-candidates', JSON.stringify(candidates));
   }, [candidates]);
 
-  const latestFiles = [...files].sort((a, b) => b.uploadDate.localeCompare(a.uploadDate)).slice(0, 4);
-  const mostViewed = [...files].sort((a, b) => b.views - a.views).slice(0, 3);
+  const latestFiles = useMemo(
+    () => [...files].sort((a, b) => b.uploadDate.localeCompare(a.uploadDate)).slice(0, 4),
+    [files]
+  );
+
+  const mostViewed = useMemo(
+    () => [...files].sort((a, b) => b.views - a.views).slice(0, 3),
+    [files]
+  );
 
   return (
     <div className="space-y-6">
