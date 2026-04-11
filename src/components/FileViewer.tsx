@@ -17,9 +17,48 @@ export function FileViewer({ file, onClose }: FileViewerProps) {
   const hasPreviewUrl = Boolean(file.fileUrl && file.fileUrl !== '#');
   const [pdfPages, setPdfPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   const isUploadedPdf = file.fileType === 'pdf' && hasPreviewUrl;
   const pdfKey = useMemo(() => `${file.id}-${file.fileUrl}`, [file.id, file.fileUrl]);
+
+  // Programmatic download function
+  const handleDownload = async () => {
+    if (!hasPreviewUrl) return;
+
+    setIsDownloading(true);
+    try {
+      const response = await fetch(file.fileUrl);
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+
+      // Create filename with proper extension
+      const extension = file.fileType === 'pdf' ? 'pdf' :
+                       file.fileType === 'ppt' ? 'pptx' :
+                       file.fileType === 'image' ? 'jpg' : 'bin';
+      const filename = `${file.title}.${extension}`;
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      // Clean up
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Download failed:', error);
+      // Fallback: open in new tab
+      window.open(file.fileUrl, '_blank');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 backdrop-blur-sm" onClick={onClose}>
@@ -38,17 +77,17 @@ export function FileViewer({ file, onClose }: FileViewerProps) {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <a
-              href={hasPreviewUrl ? file.fileUrl : undefined}
-              download={hasPreviewUrl ? true : undefined}
+            <button
+              onClick={handleDownload}
+              disabled={!hasPreviewUrl || isDownloading}
               className={cn(
                 'flex h-8 w-8 items-center justify-center rounded-lg bg-muted transition-colors',
-                hasPreviewUrl ? 'text-foreground hover:bg-muted/80' : 'pointer-events-none text-muted-foreground/50'
+                hasPreviewUrl && !isDownloading ? 'text-foreground hover:bg-muted/80' : 'pointer-events-none text-muted-foreground/50'
               )}
-              aria-disabled={!hasPreviewUrl}
+              title={isDownloading ? 'Downloading...' : 'Download file'}
             >
-              <Download className="h-4 w-4" />
-            </a>
+              <Download className={cn('h-4 w-4', isDownloading && 'animate-pulse')} />
+            </button>
             <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted transition-colors hover:bg-muted/80">
               <X className="h-4 w-4 text-foreground" />
             </button>
