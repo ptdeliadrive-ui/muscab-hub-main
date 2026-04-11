@@ -122,27 +122,55 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
 
       const utterance = new SpeechSynthesisUtterance(speechText);
 
-      // Set Indonesian voice if available
-      const voices = window.speechSynthesis.getVoices();
-      const indonesianVoice = voices.find(voice =>
-        voice.lang.includes('id') || voice.lang.includes('in')
-      );
+      // Force Indonesian language
+      utterance.lang = 'id-ID'; // Force Indonesian
 
-      if (indonesianVoice) {
-        utterance.voice = indonesianVoice;
+      // Try to find Indonesian voice, fallback to any available voice
+      const setVoice = () => {
+        const voices = window.speechSynthesis.getVoices();
+        const indonesianVoice = voices.find(voice =>
+          voice.lang.includes('id') || voice.lang.includes('in') || voice.lang.includes('ms')
+        );
+
+        if (indonesianVoice) {
+          utterance.voice = indonesianVoice;
+          console.log('Using Indonesian voice:', indonesianVoice.name);
+        } else {
+          // Fallback to any voice that might work for Indonesian
+          const fallbackVoice = voices.find(voice =>
+            voice.lang.includes('en') && voice.name.toLowerCase().includes('female')
+          ) || voices.find(voice => voice.lang.includes('en')) || voices[0];
+
+          if (fallbackVoice) {
+            utterance.voice = fallbackVoice;
+            console.log('Using fallback voice:', fallbackVoice.name);
+          }
+        }
+      };
+
+      // Voices might not be loaded yet, wait for them
+      if (window.speechSynthesis.getVoices().length === 0) {
+        window.speechSynthesis.addEventListener('voiceschanged', setVoice, { once: true });
+        // Also try immediately in case voices are already loaded
+        setTimeout(setVoice, 100);
+      } else {
+        setVoice();
       }
 
       // Adjust speech properties for better pronunciation
-      utterance.rate = 0.8; // Slightly slower for clarity
-      utterance.pitch = 1.0; // Normal pitch
-      utterance.volume = 0.8; // Slightly lower volume
+      utterance.rate = 0.7; // Slightly slower for clarity
+      utterance.pitch = 1.1; // Slightly higher pitch for Indonesian
+      utterance.volume = 0.9; // Louder volume
 
       // Add error handling
       utterance.onerror = (event) => {
         console.warn('Speech synthesis error:', event.error);
       };
 
-      window.speechSynthesis.speak(utterance);
+      // Small delay to ensure voice is set
+      setTimeout(() => {
+        window.speechSynthesis.speak(utterance);
+      }, 50);
     }
   }, []);
 
