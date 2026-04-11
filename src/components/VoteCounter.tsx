@@ -93,7 +93,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
       const nameParts = name.trim().split(/\s+/);
 
       // Create utterance with proper pronunciation
-      let speechText = 'SUARA DI TAMBAHKAN KE ';
+      let speechText = 'SUARA DITAMBAHKAN UNTUK ';
 
       for (let i = 0; i < nameParts.length; i++) {
         const part = nameParts[i];
