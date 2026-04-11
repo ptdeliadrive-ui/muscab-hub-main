@@ -82,6 +82,67 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   const [lastClickTime, setLastClickTime] = useState<number>(0);
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
 
+  const announceCandidate = useCallback((name: string) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel(); // Cancel any ongoing speech
+
+      // Split name into parts and handle special cases
+      const nameParts = name.trim().split(/\s+/);
+
+      // Create utterance with proper pronunciation
+      let speechText = 'SUARA DI TAMBAHKAN KE ';
+
+      for (let i = 0; i < nameParts.length; i++) {
+        const part = nameParts[i];
+
+        // Handle titles like "HAJI", "HJ", "DR", etc.
+        if (part.toUpperCase() === 'HAJI' || part.toUpperCase() === 'HJ') {
+          speechText += 'Haji ';
+        } else if (part.toUpperCase() === 'DR' || part.toUpperCase() === 'DOKTER') {
+          speechText += 'Dokter ';
+        } else if (part.toUpperCase() === 'PROF' || part.toUpperCase() === 'PROFESOR') {
+          speechText += 'Profesor ';
+        } else if (part.toUpperCase() === 'IR' || part.toUpperCase() === 'INGENIR') {
+          speechText += 'Ingenir ';
+        } else {
+          // For regular names, ensure they're pronounced as words, not spelled
+          // Add phonetic hints for common Indonesian names
+          const phoneticName = part
+            .replace(/([A-Z]{2,})/g, (match) => match.toLowerCase()) // Convert all caps to lowercase
+            .replace(/^([a-z])/g, (match) => match.toUpperCase()); // Capitalize first letter
+
+          speechText += phoneticName + ' ';
+        }
+      }
+
+      speechText = speechText.trim();
+
+      const utterance = new SpeechSynthesisUtterance(speechText);
+
+      // Set Indonesian voice if available
+      const voices = window.speechSynthesis.getVoices();
+      const indonesianVoice = voices.find(voice =>
+        voice.lang.includes('id') || voice.lang.includes('in')
+      );
+
+      if (indonesianVoice) {
+        utterance.voice = indonesianVoice;
+      }
+
+      // Adjust speech properties for better pronunciation
+      utterance.rate = 0.8; // Slightly slower for clarity
+      utterance.pitch = 1.0; // Normal pitch
+      utterance.volume = 0.8; // Slightly lower volume
+
+      // Add error handling
+      utterance.onerror = (event) => {
+        console.warn('Speech synthesis error:', event.error);
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+  }, []);
+
   const debouncedUpdateVote = useCallback(async (id: string, isIncrement: boolean) => {
     if (debounceTimer.current) {
       clearTimeout(debounceTimer.current);
@@ -240,70 +301,65 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
       console.error('Supabase reset votes error', error);
       return;
     }
-    setCandidates(prev => prev.map(c => ({ ...c, votes: 0 })));
   };
 
-  const announceCandidate = useCallback((name: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel(); // Cancel any ongoing speech
+  const exportToPDF = useCallback(() => {
+    try {
+      const doc = new jsPDF();
 
-      // Split name into parts and handle special cases
-      const nameParts = name.trim().split(/\s+/);
+      // Title
+      doc.setFontSize(20);
+      doc.text('Hasil Perhitungan Suara Calon Ketua', 20, 30);
 
-      // Create utterance with proper pronunciation
-      let speechText = '';
+      // Date
+      doc.setFontSize(12);
+      doc.text(`Tanggal: ${new Date().toLocaleDateString('id-ID')}`, 20, 45);
+      doc.text(`Waktu: ${new Date().toLocaleTimeString('id-ID')}`, 20, 52);
 
-      for (let i = 0; i < nameParts.length; i++) {
-        const part = nameParts[i];
+      // Sort candidates by votes (descending)
+      const sortedCandidates = [...candidates].sort((a, b) => b.votes - a.votes);
 
-        // Handle titles like "HAJI", "HJ", "DR", etc.
-        if (part.toUpperCase() === 'HAJI' || part.toUpperCase() === 'HJ') {
-          speechText += 'Haji ';
-        } else if (part.toUpperCase() === 'DR' || part.toUpperCase() === 'DOKTER') {
-          speechText += 'Dokter ';
-        } else if (part.toUpperCase() === 'PROF' || part.toUpperCase() === 'PROFESOR') {
-          speechText += 'Profesor ';
-        } else if (part.toUpperCase() === 'IR' || part.toUpperCase() === 'INGENIR') {
-          speechText += 'Ingenir ';
-        } else {
-          // For regular names, ensure they're pronounced as words, not spelled
-          // Add phonetic hints for common Indonesian names
-          const phoneticName = part
-            .replace(/([A-Z]{2,})/g, (match) => match.toLowerCase()) // Convert all caps to lowercase
-            .replace(/^([a-z])/g, (match) => match.toUpperCase()); // Capitalize first letter
+      let yPosition = 70;
 
-          speechText += phoneticName + ' ';
+      sortedCandidates.forEach((candidate, index) => {
+        // Rank and name
+        doc.setFontSize(14);
+        doc.text(`${index + 1}. ${candidate.name}`, 20, yPosition);
+
+        // Votes
+        doc.setFontSize(12);
+        doc.text(`Suara: ${candidate.votes}`, 150, yPosition);
+
+        yPosition += 15;
+
+        // Add new page if needed
+        if (yPosition > 270) {
+          doc.addPage();
+          yPosition = 30;
         }
-      }
+      });
 
-      speechText = speechText.trim();
+      // Total votes
+      const totalVotes = sortedCandidates.reduce((sum, c) => sum + c.votes, 0);
+      doc.setFontSize(14);
+      doc.text(`Total Suara: ${totalVotes}`, 20, yPosition + 10);
 
-      const utterance = new SpeechSynthesisUtterance(speechText);
+      // Save the PDF
+      doc.save(`hasil-voting-${new Date().toISOString().split('T')[0]}.pdf`);
 
-      // Set Indonesian voice if available
-      const voices = window.speechSynthesis.getVoices();
-      const indonesianVoice = voices.find(voice =>
-        voice.lang.includes('id') || voice.lang.includes('in')
-      );
-
-      if (indonesianVoice) {
-        utterance.voice = indonesianVoice;
-      }
-
-      // Adjust speech properties for better pronunciation
-      utterance.rate = 0.8; // Slightly slower for clarity
-      utterance.pitch = 1.0; // Normal pitch
-      utterance.volume = 0.8; // Slightly lower volume
-
-      // Add error handling
-      utterance.onerror = (event) => {
-        console.warn('Speech synthesis error:', event.error);
-      };
-
-      window.speechSynthesis.speak(utterance);
+      toast({
+        title: 'PDF Berhasil Diekspor',
+        description: 'File PDF hasil voting telah didownload.',
+      });
+    } catch (error) {
+      console.error('Error exporting PDF:', error);
+      toast({
+        title: 'Error Export PDF',
+        description: 'Terjadi kesalahan saat mengekspor PDF.',
+        variant: 'destructive',
+      });
     }
-  }, []);
-
+  }, [candidates, toast]);
 
   const controlsHidden = cleanMode;
   const cardStyle = cleanMode ? 'w-full max-w-none p-8 min-h-[420px]' : 'min-w-[280px] p-3';
