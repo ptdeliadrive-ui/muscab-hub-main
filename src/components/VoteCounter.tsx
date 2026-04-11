@@ -78,6 +78,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   const [focusedCandidateId, setFocusedCandidateId] = useState<string | null>(null);
   const [lastVotedCandidateId, setLastVotedCandidateId] = useState<string | null>(null);
   const [lastVotedCandidate, setLastVotedCandidate] = useState<Candidate | null>(null);
+  const [lastClickTime, setLastClickTime] = useState<number>(0);
   const [connectionStatus, setConnectionStatus] = useState<'online' | 'offline' | 'reconnecting'>('online');
   const [lastSyncTime, setLastSyncTime] = useState<number>(Date.now());
   const heartbeatInterval = useRef<NodeJS.Timeout | null>(null);
