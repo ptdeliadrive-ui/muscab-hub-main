@@ -13,5 +13,19 @@ export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABL
     storage: localStorage,
     persistSession: true,
     autoRefreshToken: true,
-  }
+  },
+  global: {
+    headers: {
+      'x-client-info': 'muscab-hub-voting-system',
+    },
+  },
+  db: {
+    schema: 'public',
+  },
+  // Enhanced reliability for long voting sessions
+  realtime: {
+    params: {
+      eventsPerSecond: 10, // Limit real-time events
+    },
+  },
 });

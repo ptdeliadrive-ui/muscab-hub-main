@@ -77,10 +77,11 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
 
   const [focusedCandidateId, setFocusedCandidateId] = useState<string | null>(null);
   const [lastVotedCandidateId, setLastVotedCandidateId] = useState<string | null>(null);
-  const [showConfetti, setShowConfetti] = useState(false);
-  const [lastVotedCandidate, setLastVotedCandidate] = useState<Candidate | null>(null);
-  const [lastClickTime, setLastClickTime] = useState<number>(0);
-  const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<'online' | 'offline' | 'reconnecting'>('online');
+  const [lastSyncTime, setLastSyncTime] = useState<number>(Date.now());
+  const heartbeatInterval = useRef<NodeJS.Timeout | null>(null);
+  const reconnectAttempts = useRef<number>(0);
+  const offlineVoteQueue = useRef<Array<{id: string, isIncrement: boolean, timestamp: number}>>([]);
 
   const announceCandidate = useCallback((name: string) => {
     if ('speechSynthesis' in window) {
@@ -154,26 +155,88 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
 
       const newVotes = isIncrement ? candidate.votes + 1 : Math.max(0, candidate.votes - 1);
 
-      const { error } = await supabase
-        .from('candidates')
-        .update({ votes: newVotes })
-        .eq('id', id);
+      try {
+        const { error } = await supabase
+          .from('candidates')
+          .update({ votes: newVotes })
+          .eq('id', id);
 
-      if (error) {
-        console.error('Supabase update vote error', error);
-        // Reload candidates on error
-        const { data } = await supabase.from('candidates').select('*').order('votes', { ascending: false });
-        if (data) {
-          setCandidates(data.map(c => ({
-            id: c.id,
-            name: c.name,
-            votes: c.votes,
-            photoUrl: c.photo_url || '',
-          })));
+        if (error) throw error;
+
+        // Success - update sync time
+        setLastSyncTime(Date.now());
+        setConnectionStatus('online');
+
+        // Process any queued offline votes
+        if (offlineVoteQueue.current.length > 0) {
+          console.log(`Processing ${offlineVoteQueue.current.length} queued votes`);
+          // Process queue in background
+          processOfflineQueue();
+        }
+
+      } catch (error) {
+        console.error('Vote update failed, queuing for retry:', error);
+
+        // Add to offline queue
+        offlineVoteQueue.current.push({
+          id,
+          isIncrement,
+          timestamp: Date.now()
+        });
+
+        setConnectionStatus('offline');
+
+        // Show user feedback
+        toast({
+          title: 'Koneksi Terputus',
+          description: 'Vote disimpan offline, akan dikirim ulang saat koneksi kembali.',
+          variant: 'destructive',
+        });
+
+        // Auto-retry every 5 seconds if offline
+        if (connectionStatus === 'offline') {
+          setTimeout(() => debouncedUpdateVote(id, isIncrement), 5000);
         }
       }
-    }, 500); // 500ms debounce
-  }, []); // Remove candidates dependency
+    }, 500);
+  }, [candidates, connectionStatus, toast]);
+
+  // Process offline vote queue
+  const processOfflineQueue = useCallback(async () => {
+    if (offlineVoteQueue.current.length === 0 || connectionStatus !== 'online') return;
+
+    const queueCopy = [...offlineVoteQueue.current];
+    offlineVoteQueue.current = [];
+
+    for (const vote of queueCopy) {
+      try {
+        const candidate = candidates.find(c => c.id === vote.id);
+        if (!candidate) continue;
+
+        const newVotes = vote.isIncrement ? candidate.votes + 1 : Math.max(0, candidate.votes - 1);
+
+        const { error } = await supabase
+          .from('candidates')
+          .update({ votes: newVotes })
+          .eq('id', vote.id);
+
+        if (error) throw error;
+
+        console.log(`Successfully synced offline vote for candidate ${vote.id}`);
+      } catch (error) {
+        console.error('Failed to sync offline vote:', error);
+        // Re-queue failed votes
+        offlineVoteQueue.current.push(vote);
+      }
+    }
+
+    if (offlineVoteQueue.current.length === 0) {
+      toast({
+        title: 'Sinkronisasi Berhasil',
+        description: 'Semua vote offline telah dikirim ulang.',
+      });
+    }
+  }, [candidates, connectionStatus, toast]);
 
 
 
@@ -210,12 +273,99 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
     announceCandidate(lastVotedCandidate.name);
   }, [lastVotedCandidate, announceCandidate]);
 
-  // Load speech synthesis voices on mount
+  // Connection monitoring for long voting sessions
   useEffect(() => {
-    if ('speechSynthesis' in window) {
-      // Some browsers need this to load voices
-      window.speechSynthesis.getVoices();
-    }
+    const checkConnection = async () => {
+      try {
+        // Simple health check - try to fetch candidates
+        const { error } = await supabase.from('candidates').select('id').limit(1);
+        if (error) throw error;
+
+        setConnectionStatus('online');
+        setLastSyncTime(Date.now());
+        reconnectAttempts.current = 0;
+      } catch (err) {
+        console.warn('Connection check failed:', err);
+        setConnectionStatus('reconnecting');
+
+        // Auto-retry with exponential backoff
+        if (reconnectAttempts.current < 5) {
+          reconnectAttempts.current++;
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
+          setTimeout(checkConnection, delay);
+        } else {
+          setConnectionStatus('offline');
+        }
+      }
+    };
+
+    // Start heartbeat every 30 seconds
+    heartbeatInterval.current = setInterval(checkConnection, 30000);
+
+    // Initial check
+    checkConnection();
+
+    return () => {
+      if (heartbeatInterval.current) {
+        clearInterval(heartbeatInterval.current);
+      }
+    };
+  }, []);
+
+  // Session persistence for long voting sessions
+  useEffect(() => {
+    const saveSessionState = () => {
+      const sessionData = {
+        candidates,
+        lastSyncTime,
+        offlineQueue: offlineVoteQueue.current,
+        timestamp: Date.now()
+      };
+      localStorage.setItem('voting_session_backup', JSON.stringify(sessionData));
+    };
+
+    // Save state every 10 seconds
+    const saveInterval = setInterval(saveSessionState, 10000);
+
+    // Save on page unload
+    const handleBeforeUnload = () => saveSessionState();
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      clearInterval(saveInterval);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [candidates, lastSyncTime]);
+
+  // Restore session on mount
+  useEffect(() => {
+    const restoreSession = () => {
+      try {
+        const backup = localStorage.getItem('voting_session_backup');
+        if (backup) {
+          const sessionData = JSON.parse(backup);
+          const age = Date.now() - sessionData.timestamp;
+
+          // Only restore if backup is less than 1 hour old
+          if (age < 3600000) {
+            console.log('Restoring voting session from backup');
+            if (sessionData.offlineQueue) {
+              offlineVoteQueue.current = sessionData.offlineQueue;
+            }
+            if (sessionData.lastSyncTime) {
+              setLastSyncTime(sessionData.lastSyncTime);
+            }
+          } else {
+            localStorage.removeItem('voting_session_backup');
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to restore session:', error);
+        localStorage.removeItem('voting_session_backup');
+      }
+    };
+
+    restoreSession();
   }, []);
 
   const addCandidate = async (name: string, photoUrl?: string) => {
@@ -368,6 +518,20 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
     <div className="space-y-4">
       <div className="text-sm font-semibold text-foreground p-2 rounded shadow-sm bg-white/60 border border-border">
         Auth status: {isAdmin ? 'Admin' : isGuest ? 'Guest' : 'Member'}
+        <span className={`ml-4 px-2 py-1 rounded text-xs font-medium ${
+          connectionStatus === 'online' ? 'bg-green-100 text-green-800' :
+          connectionStatus === 'reconnecting' ? 'bg-yellow-100 text-yellow-800' :
+          'bg-red-100 text-red-800'
+        }`}>
+          {connectionStatus === 'online' ? '🟢 Online' :
+           connectionStatus === 'reconnecting' ? '🟡 Menyambung...' :
+           '🔴 Offline'}
+        </span>
+        {offlineVoteQueue.current.length > 0 && (
+          <span className="ml-2 px-2 py-1 rounded text-xs bg-orange-100 text-orange-800">
+            📋 {offlineVoteQueue.current.length} vote pending
+          </span>
+        )}
       </div>
       <div className={`glass-card rounded-xl p-4 transition-all duration-500 ${controlsHidden ? 'max-h-0 opacity-0 overflow-hidden' : 'max-h-96 opacity-100'}`}>
         {!controlsHidden && <h2 className="text-lg font-bold text-foreground mb-3">Menu Gunakan Hitung Suara Calon Ketua</h2>}
