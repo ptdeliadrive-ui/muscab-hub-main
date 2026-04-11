@@ -145,29 +145,17 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   useEffect(() => {
     if (!lastVotedCandidate) return;
     // Notifikasi toast dinonaktifkan agar tidak menghalangi tombol
-    // Jika ingin masih ada feedback, bisa pake suara (TTS) saja:
+    // Gunakan TTS untuk mengumumkan nama kandidat yang mendapat suara
     announceCandidate(lastVotedCandidate.name);
-  }, [lastVotedCandidate]);
+  }, [lastVotedCandidate, announceCandidate]);
 
-  // Cleanup debounce timer on unmount
+  // Load speech synthesis voices on mount
   useEffect(() => {
-    return () => {
-      if (debounceTimer.current) {
-        clearTimeout(debounceTimer.current);
-      }
-    };
-  }, []);
-
-  const announceCandidate = (name: string) => {
     if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel(); // Clear any pending speech
-      const utterance = new SpeechSynthesisUtterance(`Suara ditambahkan untuk ${name}`);
-      utterance.lang = 'id-ID';
-      utterance.rate = 1.2;
-      utterance.pitch = 1;
-      window.speechSynthesis.speak(utterance);
+      // Some browsers need this to load voices
+      window.speechSynthesis.getVoices();
     }
-  };
+  }, []);
 
   const addCandidate = async (name: string, photoUrl?: string) => {
     const trimmed = name.trim();
@@ -255,29 +243,66 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
     setCandidates(prev => prev.map(c => ({ ...c, votes: 0 })));
   };
 
-  const exportToPDF = () => {
-    const doc = new jsPDF();
-    const sortedCandidates = candidates.slice().sort((a, b) => b.votes - a.votes);
+  const announceCandidate = useCallback((name: string) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel(); // Cancel any ongoing speech
 
-    doc.setFontSize(18);
-    doc.text('Hasil Perhitungan Suara Calon Ketua', 20, 20);
-    doc.setFontSize(12);
-    doc.text(`Tanggal: ${new Date().toLocaleDateString()}`, 20, 35);
+      // Split name into parts and handle special cases
+      const nameParts = name.trim().split(/\s+/);
 
-    let y = 50;
-    doc.setFontSize(14);
-    doc.text('Peringkat | Nama | Suara', 20, y);
-    y += 10;
+      // Create utterance with proper pronunciation
+      let speechText = '';
 
-    sortedCandidates.forEach((candidate, index) => {
-      const rank = index + 1;
-      doc.setFontSize(12);
-      doc.text(`${rank} | ${candidate.name} | ${candidate.votes}`, 20, y);
-      y += 10;
-    });
+      for (let i = 0; i < nameParts.length; i++) {
+        const part = nameParts[i];
 
-    doc.save('hasil-voting.pdf');
-  };
+        // Handle titles like "HAJI", "HJ", "DR", etc.
+        if (part.toUpperCase() === 'HAJI' || part.toUpperCase() === 'HJ') {
+          speechText += 'Haji ';
+        } else if (part.toUpperCase() === 'DR' || part.toUpperCase() === 'DOKTER') {
+          speechText += 'Dokter ';
+        } else if (part.toUpperCase() === 'PROF' || part.toUpperCase() === 'PROFESOR') {
+          speechText += 'Profesor ';
+        } else if (part.toUpperCase() === 'IR' || part.toUpperCase() === 'INGENIR') {
+          speechText += 'Ingenir ';
+        } else {
+          // For regular names, ensure they're pronounced as words, not spelled
+          // Add phonetic hints for common Indonesian names
+          const phoneticName = part
+            .replace(/([A-Z]{2,})/g, (match) => match.toLowerCase()) // Convert all caps to lowercase
+            .replace(/^([a-z])/g, (match) => match.toUpperCase()); // Capitalize first letter
+
+          speechText += phoneticName + ' ';
+        }
+      }
+
+      speechText = speechText.trim();
+
+      const utterance = new SpeechSynthesisUtterance(speechText);
+
+      // Set Indonesian voice if available
+      const voices = window.speechSynthesis.getVoices();
+      const indonesianVoice = voices.find(voice =>
+        voice.lang.includes('id') || voice.lang.includes('in')
+      );
+
+      if (indonesianVoice) {
+        utterance.voice = indonesianVoice;
+      }
+
+      // Adjust speech properties for better pronunciation
+      utterance.rate = 0.8; // Slightly slower for clarity
+      utterance.pitch = 1.0; // Normal pitch
+      utterance.volume = 0.8; // Slightly lower volume
+
+      // Add error handling
+      utterance.onerror = (event) => {
+        console.warn('Speech synthesis error:', event.error);
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+  }, []);
 
 
   const controlsHidden = cleanMode;
