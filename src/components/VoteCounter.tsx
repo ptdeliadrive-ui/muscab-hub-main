@@ -24,6 +24,17 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
 
   const { toast } = useToast();
   const { isAdmin, isGuest, user } = useAuth();
+  const configuredAdminEmails = (import.meta.env.VITE_ADMIN_EMAILS || '')
+    .split(',')
+    .map((email: string) => email.trim().toLowerCase())
+    .filter(Boolean);
+  const voteOperatorEmail = configuredAdminEmails[0] || '';
+  const canManageVotes = Boolean(
+    isAdmin &&
+    user?.email &&
+    voteOperatorEmail &&
+    user.email.toLowerCase() === voteOperatorEmail
+  );
 
   // console.log('VoteCounter auth status', { isAdmin, isGuest, userEmail: user?.email });
 
@@ -92,8 +103,8 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
       // Split name into parts and handle special cases
       const nameParts = name.trim().split(/\s+/);
 
-      // Create utterance with proper pronunciation
-      let speechText = 'SUARA DITAMBAHKAN UNTUK ';
+      // Keep intro concise so announcements complete faster.
+      let speechText = 'SUARA UNTUK ';
 
       for (let i = 0; i < nameParts.length; i++) {
         const part = nameParts[i];
@@ -157,9 +168,9 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
         setVoice();
       }
 
-      // Adjust speech properties for better pronunciation
-      utterance.rate = 0.7; // Slightly slower for clarity
-      utterance.pitch = 1.1; // Slightly higher pitch for Indonesian
+      // Tune for faster, still clear Indonesian announcement.
+      utterance.rate = 1.2;
+      utterance.pitch = 1.0;
       utterance.volume = 0.9; // Louder volume
 
       // Add error handling
@@ -167,10 +178,10 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
         console.warn('Speech synthesis error:', event.error);
       };
 
-      // Small delay to ensure voice is set
+      // Keep this short so announcement starts quickly.
       setTimeout(() => {
         window.speechSynthesis.speak(utterance);
-      }, 50);
+      }, 20);
     }
   }, []);
 
@@ -399,6 +410,16 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   }, []);
 
   const addCandidate = async (name: string, photoUrl?: string) => {
+    if (!canManageVotes) {
+      setErrorMessage('Hanya operator utama yang dapat mengelola perhitungan suara.');
+      toast({
+        title: 'Akses Ditolak',
+        description: 'Perhitungan suara hanya dapat dilakukan oleh 1 user operator.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const trimmed = name.trim();
     if (!trimmed) {
       setErrorMessage('Nama calon tidak boleh kosong.');
@@ -436,6 +457,15 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   };
 
   const incrementVote = useCallback((id: string) => {
+    if (!canManageVotes) {
+      toast({
+        title: 'Akses Ditolak',
+        description: 'Perhitungan suara hanya dapat dilakukan oleh 1 user operator.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const now = Date.now();
     if (now - lastClickTime < 200) return; // Rate limit: 200ms between clicks
     setLastClickTime(now);
@@ -453,9 +483,18 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
       });
     }
     debouncedUpdateVote(id, true);
-  }, [candidates, debouncedUpdateVote, lastClickTime]);
+  }, [canManageVotes, candidates, debouncedUpdateVote, lastClickTime, toast]);
 
   const decrementVote = useCallback((id: string) => {
+    if (!canManageVotes) {
+      toast({
+        title: 'Akses Ditolak',
+        description: 'Perhitungan suara hanya dapat dilakukan oleh 1 user operator.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const now = Date.now();
     if (now - lastClickTime < 200) return; // Rate limit: 200ms between clicks
     setLastClickTime(now);
@@ -464,9 +503,18 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
       c.id === id ? { ...c, votes: Math.max(0, c.votes - 1) } : c
     ));
     debouncedUpdateVote(id, false);
-  }, [debouncedUpdateVote, lastClickTime]);
+  }, [canManageVotes, debouncedUpdateVote, lastClickTime, toast]);
 
   const removeCandidate = async (id: string) => {
+    if (!canManageVotes) {
+      toast({
+        title: 'Akses Ditolak',
+        description: 'Perhitungan suara hanya dapat dilakukan oleh 1 user operator.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const { error } = await supabase.from('candidates').delete().eq('id', id);
     if (error) {
       console.error('Supabase delete candidate error', error);
@@ -476,6 +524,15 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
   };
 
   const resetVotes = async () => {
+    if (!canManageVotes) {
+      toast({
+        title: 'Akses Ditolak',
+        description: 'Perhitungan suara hanya dapat dilakukan oleh 1 user operator.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const { error } = await supabase.from('candidates').update({ votes: 0 });
     if (error) {
       console.error('Supabase reset votes error', error);
@@ -548,6 +605,16 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
     <div className="space-y-4">
       <div className="text-sm font-semibold text-foreground p-2 rounded shadow-sm bg-white/60 border border-border">
         Auth status: {isAdmin ? 'Admin' : isGuest ? 'Guest' : 'Member'}
+        {isAdmin && !canManageVotes && (
+          <span className="ml-2 px-2 py-1 rounded text-xs bg-yellow-100 text-yellow-800">
+            Viewer admin (operator tunggal: {voteOperatorEmail || 'belum diset'})
+          </span>
+        )}
+        {canManageVotes && (
+          <span className="ml-2 px-2 py-1 rounded text-xs bg-green-100 text-green-800">
+            Operator utama
+          </span>
+        )}
         <span className={`ml-4 px-2 py-1 rounded text-xs font-medium ${
           connectionStatus === 'online' ? 'bg-green-100 text-green-800' :
           connectionStatus === 'reconnecting' ? 'bg-yellow-100 text-yellow-800' :
@@ -567,7 +634,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
         {!controlsHidden && <h2 className="text-lg font-bold text-foreground mb-3">Menu Gunakan Hitung Suara Calon Ketua</h2>}
         {!controlsHidden && (
           <>
-            {isAdmin && (
+            {canManageVotes && (
             <form
             onSubmit={e => {
               e.preventDefault();
@@ -694,7 +761,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
                         <p className="font-bold text-4xl text-foreground tracking-tight truncate">{candidate.name}</p>
                         <p className="text-8xl font-black text-primary">{candidate.votes}</p>
                         <div className="flex items-center gap-4 pt-3">
-                          {isAdmin && (
+                          {canManageVotes && (
                             <>
                               <button
                                 className="btn btn-success btn-lg px-8 py-4"
@@ -716,7 +783,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
                       </div>
                     ) : fullScreenMode ? (
                       <div className="mt-4 flex justify-center">
-                        {isAdmin && (
+                        {canManageVotes && (
                           <button
                             className="btn btn-success btn-lg opacity-75 hover:opacity-100 transition-opacity"
                             type="button"
@@ -733,7 +800,7 @@ export function VoteCounter({ presentationMode = false, autoRotate = false, full
                           <p className={`text-primary font-extrabold ${presentationMode ? 'text-4xl' : 'text-sm'}`}>Suara: {candidate.votes}</p>
                         </div>
                         <div className={presentationMode ? 'hidden' : 'flex gap-2 flex-wrap justify-center mt-2'}>
-                          {isAdmin && (
+                          {canManageVotes && (
                             <>
                               <button
                                 className={`btn btn-success ${presentationMode ? 'btn-md' : 'btn-sm'}`}

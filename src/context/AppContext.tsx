@@ -80,7 +80,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const { data, error } = await supabase
           .from('materials')
-          .select('id,title,category,file_type,upload_date,file_url,thumbnail_url,views,size')
+          .select('id,title,category,file_type,upload_date,file_url,file_data,thumbnail_url,views,size')
           .order('created_at', { ascending: false });
 
         if (!error && data) {
@@ -90,8 +90,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             category: row.category,
             fileType: row.file_type as FileType,
             uploadDate: row.upload_date,
-            fileUrl: row.file_url,
-            thumbnailUrl: row.file_type === 'image' ? (row.file_url || row.thumbnail_url || undefined) : (row.thumbnail_url || undefined),
+            // Fallback to file_data (base64) for older/local-only uploads.
+            fileUrl: row.file_data || row.file_url,
+            thumbnailUrl: row.file_type === 'image'
+              ? (row.file_data || row.file_url || row.thumbnail_url || undefined)
+              : (row.thumbnail_url || undefined),
             views: row.views,
             size: row.size,
           }));
